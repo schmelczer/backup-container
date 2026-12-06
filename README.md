@@ -1,6 +1,6 @@
 # My backup container
 
-Create a snapshot of a [BTRFS](https://docs.kernel.org/filesystems/btrfs.html) volume from a [Docker container](https://www.docker.com/) and robustly back it up to multiple [BorgBackup](https://borgbackup.readthedocs.io/en/stable/index.html) repositories on a schedule.
+Create a snapshot of a Btrfs subvolume or a ZFS dataset from a [Docker container](https://www.docker.com/) and robustly back it up to multiple [BorgBackup](https://borgbackup.readthedocs.io/en/stable/index.html) repositories on a schedule.
 
 ## Quick start
 
@@ -14,7 +14,7 @@ Over the past 2 years, this backup setup has enabled me to successfully restore 
 
 ## Features
 
-- **Snapshotting**: Takes a snapshot of a BTRFS subvolume to preserve its file state during backups. Nested subvolume contents are omitted and reported in informational logs.
+- **Snapshotting**: Takes a snapshot of a Btrfs subvolume or a ZFS dataset to preserve its file state during backups. Nested subvolume contents are omitted and reported in informational logs.
   > I self-host multiple databases and this is the most feasible way of avoiding data corruption.
 - **Scheduled Backups**: Automates backups according to a defined schedule.
 - **Log Rotation**: Maintains weekly logs of all backup activities.
@@ -88,6 +88,26 @@ After attempting every backup target, the wrapper runs `borg check --repository-
 
 Borg resumes partial checks from the last segment checked. These checks inspect segment checksums; they do not verify repository indexes, archive metadata or cryptographic data integrity, and do not replace periodic full checks. See [Borg's partial-check documentation](https://borgbackup.readthedocs.io/en/1.4.0/usage/check.html).
 
+### ZFS backups
+
+Set `ZFS_DATASET` to the dataset name to enable ZFS snapshots. Btrfs is the default when this variable is unset. Bind the dataset at its absolute host mountpoint with read-only access and slave mount propagation so the container can read snapshots mounted by the host. The host mount must support propagation. A snapshot covers one dataset. Configure a separate job for each child dataset you need to archive.
+
+For a dataset named `tank/media` mounted at `/media`, use these service settings with the existing Borg repository, cache and health volume configuration.
+
+```yaml
+environment:
+  ZFS_DATASET: tank/media
+  BACKUP_RELATIVE_PATH: /photos
+volumes:
+  - /media:/media:ro,rslave
+devices:
+  - /dev/zfs:/dev/zfs
+cap_add:
+  - SYS_ADMIN
+```
+
+Use a dedicated persistent `/health` volume per job. It stores the job ID used to recover its temporary ZFS snapshot after an interruption. Borg archives the contents of the selected directory with the same paths and retention settings used for Btrfs.
+
 ### Snapshot coverage and exclusions
 
 Mount a Btrfs subvolume at `/btrfs-root`, and a writable directory on the same Btrfs filesystem at `/snapshot`. The backup takes a snapshot of the source subvolume. [Btrfs snapshots are not recursive](https://btrfs.readthedocs.io/en/latest/btrfs-subvolume.html#nested-subvolumes): nested subvolumes appear as empty placeholders, and their contents are not backed up. Nested subvolumes and Btrfs subvolumes mounted below the source are reported as informational messages and do not prevent the backup from continuing. Configure separate backups for any subvolume contents you need to preserve.
@@ -109,7 +129,7 @@ Other repository-check failures create `/health/check_failed`. While it exists, 
 ## Repository layout
 
 - src
-  - [backup.sh](src/backup.sh): Creates a new BorgBackup repository if none exists, takes a snapshot of the BTRFS volume, performs the backup, and prunes old backups.
+  - [backup.sh](src/backup.sh): Creates a new BorgBackup repository if none exists, takes a snapshot of the configured source, performs the backup, and prunes old backups.
   - [backup-wrapper.sh](src/backup-wrapper.sh): Backs up all configured targets, then performs time-limited repository checks.
   - [borg-common.sh](src/borg-common.sh): Shares Borg SSH settings and indefinite retries for locks and remote connection failures between backups and checks.
   - [startup.sh](src/startup.sh): Sets a stable Borg identity and clears orphaned locks in the container's dedicated cache before starting the scheduler.

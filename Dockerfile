@@ -4,6 +4,7 @@ FROM alpine:3.21.3
 USER root
 
 RUN apk --no-cache add \
+    zfs \
     btrfs-progs \
     openssh \
     bash \

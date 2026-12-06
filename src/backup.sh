@@ -18,28 +18,36 @@ archive_glob=$(borg_literal_prefix glob "$ARCHIVE_PREFIX")
 
 borg_ensure_repository
 
+if [[ -n ${ZFS_DATASET:-} ]]; then
+    # shellcheck source=src/zfs-snapshot.sh
+    source /src/zfs-snapshot.sh
+    create_zfs_snapshot
+    remove_snapshot() { zfs destroy "$snapshot"; }
+else
+    snapshot_root=/snapshot/btrfs-root
+    remove_snapshot() { /src/snapshot.sh delete "$snapshot_root"; }
+    if [[ -d $snapshot_root ]]; then
+        remove_snapshot
+    fi
+    /src/snapshot.sh create /btrfs-root "$snapshot_root"
+fi
+
 cleanup() {
     local status=$?
-    if [ -d "/snapshot/btrfs-root" ]; then
-        cd /
-        /src/snapshot.sh delete /snapshot/btrfs-root || status=1
-    fi
+    cd /
+    remove_snapshot || status=1
     exit "$status"
 }
 trap cleanup EXIT
-
-if [ -d "/snapshot/btrfs-root" ]; then
-    /src/snapshot.sh delete /snapshot/btrfs-root
-fi
-
-/src/snapshot.sh create /btrfs-root /snapshot/btrfs-root
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 case ${BACKUP_RELATIVE_PATH:-} in
     ''|/*) ;;
     *) echo 'BACKUP_RELATIVE_PATH must start with /.' >&2; exit 1 ;;
 esac
-IFS= read -r -d '' backup_directory < <(realpath -ez -- "/snapshot/btrfs-root${BACKUP_RELATIVE_PATH:-}")
-if [[ $backup_directory != /snapshot/btrfs-root && $backup_directory != /snapshot/btrfs-root/* ]]; then
+IFS= read -r -d '' backup_directory < <(realpath -ez -- "$snapshot_root${BACKUP_RELATIVE_PATH:-}")
+if [[ $backup_directory != "$snapshot_root" && $backup_directory != "$snapshot_root/"* ]]; then
     echo 'BACKUP_RELATIVE_PATH must resolve to a directory within the snapshot.' >&2
     exit 1
 fi
@@ -53,7 +61,9 @@ borg_wait create --stats \
     --exclude-from /exclude.conf \
     ::"${archive_prefix}{now:%Y-%m-%dT%H:%M:%S}" .
 
-cd -
+cd /
+trap - EXIT INT TERM
+remove_snapshot
 
 borg_wait prune --list --stats \
     --glob-archives="${archive_glob}*" \
