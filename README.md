@@ -80,6 +80,12 @@ Multiple containers can back up different sources to the same repository, using 
 
 Each service must have its own persistent cache volume, used only by that container. Stop the previous container and any manual Borg commands using its cache before starting a replacement. Startup sets a stable `BORG_HOST_ID` from `ARCHIVE_PREFIX`, unless explicitly configured, and removes leftover client-cache locks. Cached data, transaction files and repository locks are preserved. An explicit `BORG_HOST_ID` must be unique per service.
 
+### Daily backup window
+
+Set `BACKUP_WINDOW=01:00-08:00` to run backups and repository checks from 01:00 until 08:00 in the container's `TZ`. Use two distinct 24-hour times in `HH:MM-HH:MM` format. A window such as `22:30-05:00` crosses midnight. Leave the variable unset or empty to run continuously. Invalid windows stop the scheduler.
+
+The scheduler follows local time through daylight saving changes and keeps the existing `SLEEP_TIME` cadence inside the window. It reserves the final 30 seconds for shutdown, signalling any active round to stop. An interrupted backup does not count as a completed round. The next window starts a fresh round. Allow enough time for all repositories and checks to finish, and set `MAX_BACKUP_AGE_SECONDS` to cover the gap between successful rounds.
+
 ### Checks between backups
 
 `SLEEP_TIME` (default `1h`) is the minimum interval from the end of a backup round to the start of the next one. Repository checks share this time budget equally. If checks finish early, the wrapper sleeps for the remaining interval; checks and lock waits that exceed the budget add no further sleep. Durations may use `s`, `m`, `h`, or `d`, including fractions such as `1.5h`. The duration must be between 1 and 2147483647 seconds and allow at least one whole second per repository. The image includes timezone data, so `TZ` controls archive timestamps and Borg's retention-day boundaries.
