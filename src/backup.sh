@@ -13,6 +13,8 @@ echo "Starting backup script at $(date)"
 
 # shellcheck source=src/borg-common.sh
 source /src/borg-common.sh
+# shellcheck source=src/archive.sh
+source /src/archive.sh
 archive_prefix=$(borg_literal_prefix archive "$ARCHIVE_PREFIX")
 archive_glob=$(borg_literal_prefix glob "$ARCHIVE_PREFIX")
 
@@ -42,24 +44,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-case ${BACKUP_RELATIVE_PATH:-} in
-    ''|/*) ;;
-    *) echo 'BACKUP_RELATIVE_PATH must start with /.' >&2; exit 1 ;;
-esac
-IFS= read -r -d '' backup_directory < <(realpath -ez -- "$snapshot_root${BACKUP_RELATIVE_PATH:-}")
-if [[ $backup_directory != "$snapshot_root" && $backup_directory != "$snapshot_root/"* ]]; then
-    echo 'BACKUP_RELATIVE_PATH must resolve to a directory within the snapshot.' >&2
-    exit 1
-fi
-cd -- "$backup_directory"
-
-borg_wait create --stats \
-    --list \
-    --filter=AMCE \
-    --files-cache=ctime,size,inode \
-    --compression=zstd,12 \
-    --exclude-from /exclude.conf \
-    ::"${archive_prefix}{now:%Y-%m-%dT%H:%M:%S}" .
+create_archive "$snapshot_root" "::${archive_prefix}{now:%Y-%m-%dT%H:%M:%S}" /exclude.conf
 
 cd /
 trap - EXIT INT TERM

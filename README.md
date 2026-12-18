@@ -122,6 +122,23 @@ Mounted contents, including non-Btrfs mounts and bind mounts, are outside snapsh
 
 Set `BACKUP_RELATIVE_PATH=/path/within/source` to select a directory within the snapshot. It must resolve inside that snapshot; paths that escape through `..` or symlinks fail the backup. The default exclusion file contains patterns for `node_modules`, `.venv`, and `__pycache__` at both the backup root and deeper levels. These exclusions apply to Borg after snapshot creation. Edit [config/exclude.conf](config/exclude.conf) and rebuild the image to change these exclusions.
 
+### Additional directories in the same snapshot
+
+Use `BACKUP_EXTRA_PATHS` to add directories alongside `BACKUP_RELATIVE_PATH` on Btrfs or ZFS. Enter one absolute path per line, starting at the snapshot root. Borg stores the contents of the primary directory at the archive root as usual. Extra directories keep their snapshot-relative names.
+
+For example, these settings keep the original motion clips in an Immich video cache. A photo under `/immich/media` restores under `media/`, and its clip restores under `immich-caches/encoded-video/`. Both come from the same snapshot, even when the library contains an absolute symlink to the live cache.
+
+```yaml
+environment:
+  BACKUP_RELATIVE_PATH: /immich
+  BACKUP_EXTRA_PATHS: /immich-caches/encoded-video
+  BACKUP_EXTRA_INCLUDE: 're:immich-caches/encoded-video/[0-9a-f-]{36}/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f-]{36}-MP[.]mp4'
+```
+
+By default Borg backs up each extra directory in full, subject to `/exclude.conf`. Set `BACKUP_EXTRA_INCLUDE` to select only matching paths across the extra directories. Enter one pattern per line, relative to the snapshot root without a leading slash. Use Borg shell patterns such as `photos/**/*.jpg` or prefix a full-path regular expression with `re:`. The container anchors the expression at both ends. The primary directory keeps its usual exclusions. Exclusions are processed before the extra include patterns.
+
+Extra directories must exist and contain no symlink components in the configured path. They cannot overlap one another or the primary directory. Each extra path's first component must also be unused at the top level of the primary directory to avoid conflicting restore paths. Invalid paths fail the backup before archive creation.
+
 ### Healthcheck
 
 The container is healthy when no backup or repository-check failure is recorded and its last successful cycle is less than `MAX_BACKUP_AGE_SECONDS` old (default: `86400`, or one day). All configured targets must succeed. Set this to a positive integer that allows enough time for backups, checks, lock waits and the configured sleep interval.
@@ -137,6 +154,7 @@ Other repository-check failures create `/health/check_failed`. While it exists, 
 - src
   - [backup.sh](src/backup.sh): Creates a new BorgBackup repository if none exists, takes a snapshot of the configured source, performs the backup, and prunes old backups.
   - [backup-wrapper.sh](src/backup-wrapper.sh): Backs up all configured targets, then performs time-limited repository checks.
+  - [archive.sh](src/archive.sh) selects the primary and extra snapshot directories and creates the archive.
   - [borg-common.sh](src/borg-common.sh): Shares Borg SSH settings and indefinite retries for locks and remote connection failures between backups and checks.
   - [startup.sh](src/startup.sh): Sets a stable Borg identity and clears orphaned locks in the container's dedicated cache before starting the scheduler.
   - [snapshot.sh](src/snapshot.sh): Reports omitted subvolumes, creates the source snapshot, and deletes it after backup.
@@ -157,7 +175,9 @@ Other repository-check failures create `/health/check_failed`. While it exists, 
 Check the shell scripts locally:
 
 ```sh
-shellcheck src/*.sh
+shellcheck src/*.sh tests/*.sh
+bash tests/window.sh
+bash tests/archive.sh  # Requires Borg 1.4 and uses a temporary local repository.
 ```
 
 Create a new tag:
