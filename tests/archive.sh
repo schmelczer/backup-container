@@ -13,15 +13,16 @@ export BORG_BASE_DIR="$tmp/borg" BORG_REPO="$tmp/repo" BORG_CACHE_DIR="$tmp/cach
 export LC_ALL=C
 borg init --encryption=none
 snapshot="$tmp/snapshot"
-excludes="$tmp/exclude.conf"
-printf '%s\n' encoded-video thumbs 'sh:**/ignored' > "$excludes"
+export BACKUP_EXCLUDE_FILE="$tmp/exclude.conf"
+printf '%s\n' encoded-video thumbs 'sh:**/ignored' > "$BACKUP_EXCLUDE_FILE"
 unset BACKUP_RELATIVE_PATH BACKUP_EXTRA_PATHS BACKUP_EXTRA_INCLUDE
 
 # Compare exact archive names, including parent directories and symlinks.
 check_archive() {
     local name=$1
+    shift
     sort > "$tmp/expected"
-    if ! create_archive "$snapshot" "::$name" "$excludes" > "$tmp/log" 2>&1; then
+    if ! create_archive "$snapshot" "::$name" "$@" > "$tmp/log" 2>&1; then
         cat "$tmp/log" >&2
         exit 1
     fi
@@ -30,7 +31,7 @@ check_archive() {
 }
 
 reject() {
-    if create_archive "$snapshot" ::rejected "$excludes" > "$tmp/log" 2>&1; then
+    if create_archive "$snapshot" ::rejected "${2:-}" > "$tmp/log" 2>&1; then
         echo "Accepted invalid configuration: $1" >&2
         exit 1
     fi
@@ -44,6 +45,31 @@ immich
 immich/media
 immich/media/photo.jpg
 LIST
+
+# A target-specific file adds to the common file without affecting the next target.
+export BACKUP_EXCLUDE_FILE_0="$tmp/remote rules.conf"
+unset BACKUP_EXCLUDE_FILE_1
+printf '%s\n' 'pp:immich/media' > "$BACKUP_EXCLUDE_FILE_0"
+mkdir "$snapshot/immich/media-other"
+touch "$snapshot/immich/media-other/ignored"
+check_archive restricted 0 <<'LIST'
+.
+immich
+immich/media-other
+LIST
+check_archive normal 1 <<'LIST'
+.
+immich
+immich/media
+immich/media-other
+immich/media/photo.jpg
+LIST
+BACKUP_EXCLUDE_FILE_0="$tmp/missing" reject 'missing target exclusion file' 0
+BACKUP_EXCLUDE_FILE_0="$tmp" reject 'target exclusion file is a directory' 0
+BACKUP_EXCLUDE_FILE=relative reject 'relative common exclusion file'
+BACKUP_EXCLUDE_FILE="$tmp/missing" reject 'missing common exclusion file'
+rm "$snapshot/immich/media-other/ignored"
+rmdir "$snapshot/immich/media-other"
 
 BACKUP_RELATIVE_PATH=/immich
 cache=immich-caches/encoded-video

@@ -74,6 +74,23 @@ Thus, the following sets of environment variables are valid for multi-target bac
 
   > This first back up to a remote repository, then to a local one
 
+### Exclusion files
+
+`BACKUP_EXCLUDE_FILE` sets the common Borg exclusion file for a container. It defaults to `/exclude.conf` and works with both `BORG_REPO` and numbered repositories. Each numbered target can add one more file with `BACKUP_EXCLUDE_FILE_N`, using the same index as `BORG_REPO_N`. Other targets keep the common rules alone. Supply absolute paths to readable files inside the container. If a configured file is missing or invalid, that backup fails.
+
+For example, add these settings to a service with targets 0 and 1 to omit a build tree only from target 0.
+
+```yaml
+environment:
+  BACKUP_EXCLUDE_FILE: /rules/common.conf
+  BACKUP_EXCLUDE_FILE_0: /rules/remote.conf
+volumes:
+  - ./common.conf:/rules/common.conf:ro
+  - ./remote.conf:/rules/remote.conf:ro
+```
+
+Put `pp:projects/build` in `remote.conf` to match that directory and its descendants. Paths are relative to the archive root. Changing these files affects future archives only.
+
 ### Sharing repositories
 
 Multiple containers can back up different sources to the same repository, using distinct, non-overlapping `ARCHIVE_PREFIX` values and separate cache and snapshot directories. Borg 1.4 serializes writes with repository locks. Each Borg command waits indefinitely for a repository or cache lock, with no maximum wait setting. Because Borg 1.4's CLI requires a finite wait per attempt, the wrapper retries lock timeouts every 60 seconds until the lock becomes available. Remote connection failures also retry indefinitely, pausing 60 seconds between attempts. Other failures stop that target and are reflected in container health.
@@ -120,7 +137,7 @@ Mount a Btrfs subvolume at `/btrfs-root`, and a writable directory on the same B
 
 Mounted contents, including non-Btrfs mounts and bind mounts, are outside snapshot coverage: the snapshot retains the underlying source directory, without the mounted contents. To include that data, back up the subvolume or filesystem containing it. Failures to inspect the source or create its snapshot still fail the backup. Cleanup deletes the temporary snapshot.
 
-Set `BACKUP_RELATIVE_PATH=/path/within/source` to select a directory within the snapshot. It must resolve inside that snapshot; paths that escape through `..` or symlinks fail the backup. The default exclusion file contains patterns for `node_modules`, `.venv`, and `__pycache__` at both the backup root and deeper levels. These exclusions apply to Borg after snapshot creation. Edit [config/exclude.conf](config/exclude.conf) and rebuild the image to change these exclusions.
+Set `BACKUP_RELATIVE_PATH=/path/within/source` to select a directory within the snapshot. It must resolve inside that snapshot; paths that escape through `..` or symlinks fail the backup. The default exclusion file contains patterns for `node_modules`, `.venv`, and `__pycache__` at both the backup root and deeper levels. These exclusions apply to Borg after snapshot creation. Mount [exclusion files](#exclusion-files) to customize the rules without rebuilding the image.
 
 ### Additional directories in the same snapshot
 
@@ -135,7 +152,7 @@ environment:
   BACKUP_EXTRA_INCLUDE: 're:immich-caches/encoded-video/[0-9a-f-]{36}/[0-9a-f]{2}/[0-9a-f]{2}/[0-9a-f-]{36}-MP[.]mp4'
 ```
 
-By default Borg backs up each extra directory in full, subject to `/exclude.conf`. Set `BACKUP_EXTRA_INCLUDE` to select only matching paths across the extra directories. Enter one pattern per line, relative to the snapshot root without a leading slash. Use Borg shell patterns such as `photos/**/*.jpg` or prefix a full-path regular expression with `re:`. The container anchors the expression at both ends. The primary directory keeps its usual exclusions. Exclusions are processed before the extra include patterns.
+By default Borg backs up each extra directory in full, subject to the configured exclusion files. Set `BACKUP_EXTRA_INCLUDE` to select only matching paths across the extra directories. Enter one pattern per line, relative to the snapshot root without a leading slash. Use Borg shell patterns such as `photos/**/*.jpg` or prefix a full-path regular expression with `re:`. The container anchors the expression at both ends. The primary directory keeps its usual exclusions. Exclusions are processed before the extra include patterns.
 
 Extra directories must exist and contain no symlink components in the configured path. They cannot overlap one another or the primary directory. Each extra path's first component must also be unused at the top level of the primary directory to avoid conflicting restore paths. Invalid paths fail the backup before archive creation.
 

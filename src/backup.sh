@@ -44,7 +44,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-create_archive "$snapshot_root" "::${archive_prefix}{now:%Y-%m-%dT%H:%M:%S}" /exclude.conf
+create_archive "$snapshot_root" "::${archive_prefix}{now:%Y-%m-%dT%H:%M:%S}" "$@"
 
 cd /
 trap - EXIT INT TERM

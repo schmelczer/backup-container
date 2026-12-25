@@ -34,7 +34,7 @@ execute_script() {
 
     local status=0
     if [[ $operation == backup ]]; then
-        /src/backup.sh || status=$?
+        /src/backup.sh "$@" || status=$?
     else
         echo "Checking repository for up to $check_duration seconds"
         borg_wait check --repository-only --max-duration="$check_duration" --info || status=$?
@@ -92,7 +92,7 @@ main() {
             index=0
             completed_indices=" "
             while configure_environment "$index"; do
-                execute_script || any_failed=true
+                execute_script "$index" || any_failed=true
                 completed_indices+="$index "
                 unset BORG_PASSPHRASE BORG_REMOTE_PATH BORG_REPO
                 ((index++))
@@ -105,7 +105,7 @@ main() {
             fi
 
             # A missing or incomplete target must not silently hide later targets.
-            for indexed_var_name in ${!BORG_REPO_@} ${!BORG_PASSPHRASE_@} ${!BORG_REMOTE_PATH_@}; do
+            for indexed_var_name in ${!BORG_REPO_@} ${!BORG_PASSPHRASE_@} ${!BORG_REMOTE_PATH_@} ${!BACKUP_EXCLUDE_FILE_@}; do
                 [[ -n ${!indexed_var_name} ]] || continue
                 case "$completed_indices" in
                     *" ${indexed_var_name##*_} "*) ;;

@@ -3,8 +3,21 @@
 # Run from the primary directory to preserve its archive paths and exclusions.
 # Borg 1.4 matches leading ../ components but strips them when storing paths.
 create_archive() (
-    local root=$1 archive=$2 excludes=$3 directory up path resolved top other pattern
-    local -a paths=(.) patterns=()
+    local root=$1 archive=$2 index=${3:-} directory up path resolved top other pattern
+    local file indexed_file="BACKUP_EXCLUDE_FILE_$index"
+    local -a paths=(.) patterns=() excludes=() files=("${BACKUP_EXCLUDE_FILE:-/exclude.conf}")
+
+    # Rebuild the list for each target so its extra rules stay local to it.
+    if [[ -n $index && -n ${!indexed_file:-} ]]; then
+        files+=("${!indexed_file}")
+    fi
+    for file in "${files[@]}"; do
+        if [[ $file != /* || ! -f $file || ! -r $file ]]; then
+            printf 'Expected an absolute path to a readable exclusion file: %s\n' "$file" >&2
+            return 1
+        fi
+        excludes+=(--exclude-from "$file")
+    done
 
     case ${BACKUP_RELATIVE_PATH:-} in
         ''|/*) ;;
@@ -73,7 +86,6 @@ create_archive() (
         --filter=AMCE \
         --files-cache=ctime,size,inode \
         --compression=zstd,12 \
-        --exclude-from "$excludes" \
-        "${patterns[@]}" \
+        "${excludes[@]}" "${patterns[@]}" \
         "$archive" "${paths[@]}"
 )
